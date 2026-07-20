@@ -48,6 +48,18 @@ class AuthProvider extends ChangeNotifier {
       return true;
     } on ApiException catch (error) {
       _errorMessage = error.message;
+
+      // Token tidak valid / kedaluwarsa: sesi harus dianggap gagal agar tidak
+      // masuk ke dashboard tanpa autentikasi. clearAuthData() sudah dijalankan
+      // oleh layer API pada respons 401.
+      if (error.statusCode == 401) {
+        _user = null;
+        notifyListeners();
+        return false;
+      }
+
+      // Error lain (mis. jaringan): pertahankan cache user agar tetap bisa
+      // dibuka secara offline.
       notifyListeners();
       return _user != null;
     }
