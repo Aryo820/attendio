@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -45,6 +46,8 @@ class ApiService {
   ApiService({http.Client? client}) : _client = client ?? http.Client();
 
   final http.Client _client;
+
+  static const Duration _timeout = Duration(seconds: 20);
 
   static UnauthorizedCallback? onUnauthorized;
 
@@ -249,14 +252,6 @@ class ApiService {
     );
   }
 
-  Future<String> deleteAbsen(int id) async {
-    final payload = await _request<Map<String, dynamic>>(
-      'DELETE',
-      '/absen/$id',
-    );
-    return payload['message']?.toString() ?? 'Data absen berhasil dihapus';
-  }
-
   Future<T> _request<T>(
     String method,
     String path, {
@@ -264,6 +259,15 @@ class ApiService {
     Map<String, String>? query,
     bool auth = true,
   }) async {
+    // Riwayat absensi adalah catatan kehadiran permanen dan tidak boleh dihapus
+    // oleh siapa pun (termasuk admin). Blokir setiap upaya penghapusan data
+    // absensi pada lapisan klien, baik disengaja maupun tidak.
+    if (method.toUpperCase() == 'DELETE') {
+      throw const ApiException(
+        'Data riwayat absensi bersifat permanen dan tidak dapat dihapus.',
+      );
+    }
+
     final uri = Uri.parse(
       '${AppConstants.baseUrl}$path',
     ).replace(queryParameters: query);
@@ -281,7 +285,12 @@ class ApiService {
     }
 
     try {
-      final response = await _send(method, uri, headers, body);
+      final response = await _send(
+        method,
+        uri,
+        headers,
+        body,
+      ).timeout(_timeout);
       final decoded = _decode(response.body);
 
       if (response.statusCode == 401) {
@@ -308,6 +317,10 @@ class ApiService {
       }
 
       throw const ApiException('Format respons API tidak sesuai.');
+    } on TimeoutException {
+      throw const ApiException(
+        'Server tidak merespons. Periksa koneksi lalu coba lagi.',
+      );
     } on SocketException {
       throw const ApiException('Tidak ada koneksi internet.');
     } on FormatException {
@@ -332,16 +345,22 @@ class ApiService {
         return _client.post(uri, headers: headers, body: encodedBody);
       case 'PUT':
         return _client.put(uri, headers: headers, body: encodedBody);
-      case 'DELETE':
-        return _client.delete(uri, headers: headers, body: encodedBody);
       default:
+        // Metode lain (termasuk DELETE) sengaja tidak didukung agar data
+        // riwayat absensi tidak dapat dihapus dari sisi klien.
         throw ApiException('Method $method tidak didukung.');
     }
   }
 
   Object? _decode(String body) {
     if (body.isEmpty) return <String, dynamic>{};
-    return jsonDecode(body);
+    // Body non-JSON (mis. halaman HTML error 5xx) tidak boleh menutupi status
+    // code. Kembalikan null agar penanganan status di _request tetap berjalan.
+    try {
+      return jsonDecode(body);
+    } on FormatException {
+      return null;
+    }
   }
 
   String _extractMessage(Object? decoded, {required String fallback}) {
