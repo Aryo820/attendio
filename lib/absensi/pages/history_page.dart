@@ -23,38 +23,6 @@ class _HistoryPageState extends State<HistoryPage> {
     });
   }
 
-  Future<void> _delete(Absen item) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Hapus Absen'),
-        content: const Text('Data absensi ini akan dihapus.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Hapus'),
-          ),
-        ],
-      ),
-    );
-
-    if (!mounted || confirmed != true || item.id == null) return;
-    final provider = context.read<AbsenProvider>();
-    final message = await provider.deleteAbsen(item.id!);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          message ?? provider.errorMessage ?? 'Gagal menghapus data.',
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<AbsenProvider>();
@@ -70,21 +38,13 @@ class _HistoryPageState extends State<HistoryPage> {
             }
 
             if (provider.history.isEmpty) {
-              return ListView(
-                padding: const EdgeInsets.all(24),
-                children: const [
-                  SizedBox(height: 120),
-                  Icon(Icons.inbox_outlined, size: 56),
-                  SizedBox(height: 12),
-                  Center(child: Text('Belum ada riwayat absensi.')),
-                ],
-              );
+              return const _EmptyHistory();
             }
 
             return ListView.separated(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(20),
               itemCount: provider.history.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 10),
+              separatorBuilder: (_, _) => const SizedBox(height: 12),
               itemBuilder: (context, index) {
                 final item = provider.history[index];
                 return _HistoryTile(
@@ -96,7 +56,6 @@ class _HistoryPageState extends State<HistoryPage> {
                       ),
                     );
                   },
-                  onDelete: item.id == null ? null : () => _delete(item),
                 );
               },
             );
@@ -107,16 +66,65 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 }
 
+class _EmptyHistory extends StatelessWidget {
+  const _EmptyHistory();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        const SizedBox(height: 100),
+        Center(
+          child: Container(
+            width: 96,
+            height: 96,
+            decoration: BoxDecoration(
+              color: AppTheme.primary.withValues(alpha: 0.08),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              Icons.event_busy_outlined,
+              size: 44,
+              color: AppTheme.primary.withValues(alpha: 0.6),
+            ),
+          ),
+        ),
+        const SizedBox(height: 20),
+        Center(
+          child: Text(
+            'Belum ada riwayat absensi',
+            style: TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: theme.colorScheme.onSurface,
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Center(
+          child: Text(
+            'Riwayat kehadiran Anda akan tampil di sini.',
+            style: TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 13,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _HistoryTile extends StatelessWidget {
-  const _HistoryTile({
-    required this.item,
-    required this.onTap,
-    required this.onDelete,
-  });
+  const _HistoryTile({required this.item, required this.onTap});
 
   final Absen item;
   final VoidCallback onTap;
-  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -124,68 +132,207 @@ class _HistoryTile extends StatelessWidget {
     final date = DateTime.tryParse(item.attendanceDate);
     final dateText = date == null
         ? item.attendanceDate
-        : DateFormat('dd MMMM yyyy', 'id_ID').format(date);
-    final color = switch (item.status?.toLowerCase()) {
-      'izin' => AppTheme.primary,
-      'alpha' => AppTheme.danger,
-      _ => AppTheme.success,
+        : DateFormat('EEEE, d MMMM yyyy', 'id_ID').format(date);
+    final (statusColor, statusLabel) = switch (item.status?.toLowerCase()) {
+      'izin' => (AppTheme.primary, 'Izin'),
+      'alpha' => (AppTheme.danger, 'Alpha'),
+      'telat' || 'late' => (AppTheme.warning, 'Telat'),
+      _ => (AppTheme.success, 'Hadir'),
     };
 
-    return Card(
+    return Material(
+      color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surface,
+            borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+            boxShadow: AppTheme.softShadow,
+          ),
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              CircleAvatar(
-                backgroundColor: color.withValues(alpha: 0.12),
-                foregroundColor: color,
-                child: Icon(
-                  item.isIzin ? Icons.event_busy : Icons.event_available,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
+              // Header: date + status badge
+              Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: statusColor.withValues(alpha: 0.1),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      item.isIzin
+                          ? Icons.event_busy_outlined
+                          : Icons.event_available_outlined,
+                      size: 20,
+                      color: statusColor,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
                       dateText,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
+                      style: TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: statusColor.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      statusLabel,
+                      style: TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: statusColor,
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Text('Masuk: ${item.checkInTime ?? '-'}'),
-                    Text('Pulang: ${item.checkOutTime ?? '-'}'),
-                    const SizedBox(height: 6),
-                    Text(
-                      item.checkInAddress ??
-                          item.checkInLocation ??
-                          item.checkOutAddress ??
-                          item.checkOutLocation ??
-                          'Lokasi tidak tersedia',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              // Check In / Check Out row
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: theme.brightness == Brightness.light
+                      ? AppTheme.background
+                      : theme.colorScheme.surfaceContainer,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _TimeColumn(
+                        label: 'Masuk',
+                        time: item.checkInTime ?? '--:--',
+                        icon: Icons.login,
+                        color: AppTheme.success,
+                      ),
+                    ),
+                    Container(
+                      width: 1,
+                      height: 32,
+                      color: theme.colorScheme.outlineVariant.withValues(
+                        alpha: 0.5,
+                      ),
+                    ),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 16),
+                        child: _TimeColumn(
+                          label: 'Pulang',
+                          time: item.checkOutTime ?? '--:--',
+                          icon: Icons.logout,
+                          color: AppTheme.danger,
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
-              IconButton(
-                tooltip: 'Hapus absen',
-                onPressed: onDelete,
-                icon: const Icon(Icons.delete_outline),
+              const SizedBox(height: 12),
+              // Location
+              Row(
+                children: [
+                  Icon(
+                    Icons.location_on_outlined,
+                    size: 14,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      item.checkInAddress ??
+                          item.checkInLocation ??
+                          item.checkOutAddress ??
+                          item.checkOutLocation ??
+                          'Lokasi tidak tersedia',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 12,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+class _TimeColumn extends StatelessWidget {
+  const _TimeColumn({
+    required this.label,
+    required this.time,
+    required this.icon,
+    required this.color,
+  });
+
+  final String label;
+  final String time;
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(icon, size: 14, color: color),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 11,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          time,
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            color: theme.colorScheme.onSurface,
+          ),
+        ),
+      ],
     );
   }
 }
