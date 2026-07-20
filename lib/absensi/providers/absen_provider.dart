@@ -27,6 +27,16 @@ class AbsenProvider extends ChangeNotifier {
   Position? get position => _position;
   String? get currentAddress => _currentAddress;
 
+  void reset() {
+    _todayAbsen = null;
+    _stats = const AbsenStats();
+    _history = [];
+    _position = null;
+    _currentAddress = null;
+    _errorMessage = null;
+    notifyListeners();
+  }
+
   Future<void> loadDashboard() async {
     _setLoading(true);
     try {
@@ -37,7 +47,16 @@ class AbsenProvider extends ChangeNotifier {
       final today = await _apiService.getTodayAbsen(now);
       final stats = await _apiService.getStats(start: yearStart, end: yearEnd);
 
-      _todayAbsen = today;
+      // Jangan timpa data absen yang baru saja tercatat dengan null bila server
+      // belum sempat meng-commit (mencegah tombol Check In aktif kembali dan
+      // memicu absen ganda). Bila server mengembalikan null, hanya pertahankan
+      // data lokal apabila memang milik tanggal hari ini.
+      final todayKey = _dateKey(now);
+      if (today != null) {
+        _todayAbsen = today;
+      } else if (_todayAbsen?.attendanceDate != todayKey) {
+        _todayAbsen = null;
+      }
       _stats = stats;
       _errorMessage = null;
     } on ApiException catch (error) {
@@ -48,6 +67,15 @@ class AbsenProvider extends ChangeNotifier {
   }
 
   Future<String?> checkIn() async {
+    // Guard duplikat: cegah check-in bila hari ini sudah tercatat absen/izin.
+    if ((_todayAbsen?.hasCheckedIn ?? false) ||
+        (_todayAbsen?.isIzin ?? false) ||
+        _stats.sudahAbsenHariIni) {
+      _errorMessage = 'Anda sudah melakukan absen hari ini.';
+      notifyListeners();
+      return null;
+    }
+
     return _attendanceAction((now, position, address) {
       return _apiService.checkIn(
         dateTime: now,
@@ -69,6 +97,26 @@ class AbsenProvider extends ChangeNotifier {
     });
   }
 
+  Future<String?> submitIzin({required String reason}) async {
+    _setLoading(true);
+    try {
+      final result = await _apiService.submitIzin(
+        date: DateTime.now(),
+        reason: reason,
+      );
+      _todayAbsen = result.data;
+      _errorMessage = null;
+      await loadDashboard();
+      return result.message;
+    } on ApiException catch (error) {
+      _errorMessage = error.message;
+      notifyListeners();
+      return null;
+    } finally {
+      _setLoading(false);
+    }
+  }
+
   Future<void> loadHistory() async {
     _setLoading(true);
     try {
@@ -76,26 +124,6 @@ class AbsenProvider extends ChangeNotifier {
       _errorMessage = null;
     } on ApiException catch (error) {
       _errorMessage = error.message;
-    } finally {
-      _setLoading(false);
-    }
-  }
-
-  Future<String?> deleteAbsen(int id) async {
-    _setLoading(true);
-    try {
-      final message = await _apiService.deleteAbsen(id);
-      _history = _history.where((item) => item.id != id).toList();
-      if (_todayAbsen?.id == id) {
-        _todayAbsen = null;
-      }
-      _errorMessage = null;
-      notifyListeners();
-      return message;
-    } on ApiException catch (error) {
-      _errorMessage = error.message;
-      notifyListeners();
-      return null;
     } finally {
       _setLoading(false);
     }
@@ -155,5 +183,12 @@ class AbsenProvider extends ChangeNotifier {
   void _setLoading(bool value) {
     _isLoading = value;
     notifyListeners();
+  }
+
+  // Format tanggal 'yyyy-MM-dd' agar selaras dengan attendance_date dari server.
+  String _dateKey(DateTime date) {
+    final month = date.month.toString().padLeft(2, '0');
+    final day = date.day.toString().padLeft(2, '0');
+    return '${date.year}-$month-$day';
   }
 }

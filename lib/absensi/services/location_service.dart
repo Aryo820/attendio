@@ -37,9 +37,18 @@ class LocationService {
       );
     }
 
-    return Geolocator.getCurrentPosition(
+    final position = await Geolocator.getCurrentPosition(
       locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
     );
+
+    // Tolak lokasi palsu (fake GPS / mock location) demi integritas data absensi.
+    if (position.isMocked) {
+      throw const LocationFailure(
+        'Lokasi palsu terdeteksi. Nonaktifkan aplikasi fake GPS untuk absen.',
+      );
+    }
+
+    return position;
   }
 
   Future<String> getAddress(double latitude, double longitude) async {
